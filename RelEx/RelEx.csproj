@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <!-- A Blazor WebAssembly look-alike of RelEx (MacCoss et al., Anal. Chem. 2003), the Visual
+       Basic 6 program that found peptide ratios by correlating chromatograms. It is a demonstration
+       of the ProteoWizard.SkylineAlgorithms NuGet package: the ratio calculation and the .skyd
+       reading come from there, and everything runs in the browser. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>RelEx</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.15" PrivateAssets="all" />
+    <!-- From nuget.org once published; until then from the local feed a Skyline build fills
+         (NuGet.config). "*" takes the newest there. -->
+    <PackageReference Include="ProteoWizard.SkylineAlgorithms" Version="*" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,120 @@
+@* The "Chromatograms" frame: the sample (blue) and reference (red) chromatograms by scan, with
+   the peak RelEx correlated in yellow. Dragging across the plot chooses the peak by hand. *@
+
+<fieldset class="frame">
+    <legend>Chromatograms</legend>
+    <div class="plot" style="width:@(WIDTH)px;height:@(HEIGHT)px">
+        <svg width="@WIDTH" height="@HEIGHT">
+            <rect x="@LEFT" y="@TOP" width="@PLOT_WIDTH" height="@PLOT_HEIGHT" fill="white" stroke="black" />
+            @if (Result != null && Count > 1)
+            {
+                var (start, end) = Highlight;
+                if (start >= 0)
+                {
+                    double highlightStart = Math.Max(LEFT, X(start - 0.5));
+                    double highlightEnd = Math.Min(LEFT + PLOT_WIDTH, X(end + 0.5));
+                    <rect x="@F(highlightStart)" y="@TOP" width="@F(highlightEnd - highlightStart)" height="@PLOT_HEIGHT" fill="#FFFF80" />
+                }
+                @* In a <g>, because Razor takes a <text> directly in a code block for its own *@
+                <g>
+                    <line x1="@LEFT" x2="@(LEFT + PLOT_WIDTH)" y1="@F(Y(Background))" y2="@F(Y(Background))" stroke="black" />
+                    <polyline points="@Points(Result.Reference)" fill="none" stroke="red" stroke-width="1" />
+                    <polyline points="@Points(Result.Sample)" fill="none" stroke="blue" stroke-width="1" />
+                    <rect x="@LEFT" y="@TOP" width="@PLOT_WIDTH" height="@PLOT_HEIGHT" fill="none" stroke="black" />
+                    <text x="@(LEFT - 3)" y="@(TOP + 8)" class="axis-number" text-anchor="end">@N(Max)</text>
+                    <text x="@(LEFT - 3)" y="@(TOP + PLOT_HEIGHT)" class="axis-number" text-anchor="end">@N(Min)</text>
+                </g>
+            }
+            <rect x="@(LEFT + 30)" y="6" width="42" height="13" fill="#FFFF80" />
+            <text x="@(LEFT + 51)" y="16" class="legend" fill="blue" text-anchor="middle">Sample</text>
+            <text x="@(LEFT + PLOT_WIDTH - 50)" y="16" class="legend" fill="red" text-anchor="middle">Reference</text>
+            <text x="@(LEFT + PLOT_WIDTH / 2)" y="@(TOP + PLOT_HEIGHT + 14)" class="axis-title" text-anchor="middle">Scan Number</text>
+        </svg>
+        <div class="drag-surface" style="left:@(LEFT)px;top:@(TOP)px;width:@(PLOT_WIDTH)px;height:@(PLOT_HEIGHT)px"
+             title="Drag to choose the peak"
+             @onmousedown="MouseDown" @onmousemove="MouseMove" @onmouseup="MouseUp" @onmouseleave="MouseUp"></div>
+    </div>
+</fieldset>
+
+@code {
+    private const int WIDTH = 330, HEIGHT = 230, LEFT = 66, TOP = 24, PLOT_WIDTH = 256, PLOT_HEIGHT = 182;
+
+    [Parameter] public IonCurrentRatio Result { get; set; }
+    [Parameter] public EventCallback<(int Start, int End)> OnPeakDragged { get; set; }
+
+    private int? _dragStart;
+    private int _dragEnd;
+
+    private double Min, Max, Background;
+
+    private int Count => Result.Sample.Length;
+
+    protected override void OnParametersSet()
+    {
+        if (Result != null && Count > 0)
+        {
+            Min = Math.Min(Result.Sample.Min(), Result.Reference.Min());
+            Max = Math.Max(Result.Sample.Max(), Result.Reference.Max());
+            Background = Math.Max(Median(Result.Sample), Median(Result.Reference));
+        }
+    }
+
+    private (int Start, int End) Highlight => _dragStart.HasValue
+        ? (Math.Min(_dragStart.Value, _dragEnd), Math.Max(_dragStart.Value, _dragEnd))
+        : (Result.PeakStart, Result.PeakEnd);
+
+    private double X(double index) => LEFT + index / (Count - 1) * PLOT_WIDTH;
+
+    private double Y(double value)
+    {
+        double range = Max - Min;
+        return TOP + PLOT_HEIGHT - (range > 0 ? (value - Min) / range * PLOT_HEIGHT : 0);
+    }
+
+    private string Points(double[] values) =>
+        string.Join(" ", values.Select((value, i) => F(X(i)) + "," + F(Y(value))));
+
+    private int IndexAt(double offsetX) =>
+        Math.Clamp((int) Math.Round(offsetX / PLOT_WIDTH * (Count - 1)), 0, Count - 1);
+
+    private void MouseDown(MouseEventArgs e)
+    {
+        if (Result == null || Count < 2)
+        {
+            return;
+        }
+        _dragStart = _dragEnd = IndexAt(e.OffsetX);
+    }
+
+    private void MouseMove(MouseEventArgs e)
+    {
+        if (_dragStart.HasValue)
+        {
+            _dragEnd = IndexAt(e.OffsetX);
+        }
+    }
+
+    private async Task MouseUp(MouseEventArgs e)
+    {
+        if (!_dragStart.HasValue)
+        {
+            return;
+        }
+        var (start, end) = Highlight;
+        _dragStart = null;
+        // A click without a drag is not a peak
+        if (end - start >= 2)
+        {
+            await OnPeakDragged.InvokeAsync((start, end));
+        }
+    }
+
+    private static double Median(double[] values)
+    {
+        var sorted = values.OrderBy(value => value).ToArray();
+        return sorted[sorted.Length / 2];
+    }
+
+    private static string F(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+    private static string N(double value) => value.ToString("0", CultureInfo.InvariantCulture);
+}

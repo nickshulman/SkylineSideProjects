@@ -1,0 +1,82 @@
+@* The "Correlation" frame: each point of the peak, the sample's intensity against the
+   reference's, with the fitted line. Both axes have the same scale, so the line's slope is the
+   ratio as it looks. *@
+
+<fieldset class="frame">
+    <legend>Correlation</legend>
+    <svg width="@WIDTH" height="@HEIGHT">
+        <rect x="@LEFT" y="@TOP" width="@SIZE" height="@SIZE" fill="white" stroke="black" />
+        @if (HasPoints)
+        {
+            <clipPath id="correlation-clip">
+                <rect x="@LEFT" y="@TOP" width="@SIZE" height="@SIZE" />
+            </clipPath>
+            @if (Fit != null)
+            {
+                <line x1="@F(X(Min))" y1="@F(Y(Fit.Slope * Min + Fit.Intercept))"
+                      x2="@F(X(Max))" y2="@F(Y(Fit.Slope * Max + Fit.Intercept))"
+                      stroke="black" clip-path="url(#correlation-clip)" />
+            }
+            @foreach (var (x, y) in PointsXY)
+            {
+                <circle cx="@F(X(x))" cy="@F(Y(y))" r="2.2" fill="white" stroke="black" stroke-width="0.8" />
+            }
+            @* In a <g>, because Razor takes a <text> directly in a code block for its own *@
+            <g>
+                <text x="@(LEFT - 3)" y="@(TOP + 8)" class="axis-number" text-anchor="end">@N(Max)</text>
+                <text x="@(LEFT - 3)" y="@(TOP + SIZE)" class="axis-number" text-anchor="end">@N(Min)</text>
+                <text x="@LEFT" y="@(TOP + SIZE + 11)" class="axis-number">@N(Min)</text>
+                <text x="@(LEFT + SIZE)" y="@(TOP + SIZE + 11)" class="axis-number" text-anchor="end">@N(Max)</text>
+            </g>
+        }
+        <text x="@(LEFT + 6)" y="@(TOP + SIZE / 2 - 4)" class="axis-title" fill="blue">Sample</text>
+        <text x="@(LEFT + 6)" y="@(TOP + SIZE / 2 + 7)" class="axis-title" fill="blue">Intensity</text>
+        <text x="@(LEFT + SIZE / 2)" y="@(TOP + SIZE + 24)" class="axis-title" fill="red" text-anchor="middle">Reference Intensity</text>
+    </svg>
+</fieldset>
+
+@code {
+    private const int WIDTH = 250, HEIGHT = 230, LEFT = 58, TOP = 10, SIZE = 182;
+
+    [Parameter] public IonCurrentRatio Result { get; set; }
+
+    private List<(double X, double Y)> PointsXY = new();
+    private double Min, Max;
+
+    private ChromatogramCorrelation Fit => Result?.Correlation;
+    private bool HasPoints => Result != null && Result.HasPeak && PointsXY.Count > 0;
+
+    protected override void OnParametersSet()
+    {
+        PointsXY = new List<(double, double)>();
+        if (Result == null || !Result.HasPeak)
+        {
+            return;
+        }
+        for (int i = Result.PeakStart; i <= Result.PeakEnd; i++)
+        {
+            int j = i + Result.Shift;
+            if (j >= 0 && j < Result.Reference.Length)
+            {
+                PointsXY.Add((Result.Reference[j], Result.Sample[i]));
+            }
+        }
+        if (PointsXY.Count > 0)
+        {
+            Min = PointsXY.Min(p => Math.Min(p.X, p.Y));
+            Max = PointsXY.Max(p => Math.Max(p.X, p.Y));
+        }
+    }
+
+    private double Scale(double value)
+    {
+        double range = Max - Min;
+        return range > 0 ? (value - Min) / range * SIZE : 0;
+    }
+
+    private double X(double value) => LEFT + Scale(value);
+    private double Y(double value) => TOP + SIZE - Scale(value);
+
+    private static string F(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+    private static string N(double value) => value.ToString("0", CultureInfo.InvariantCulture);
+}

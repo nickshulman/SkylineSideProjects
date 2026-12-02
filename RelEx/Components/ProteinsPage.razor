@@ -1,0 +1,63 @@
+@* Each protein's mean peptide ratio after Dixon's Q-test, colored on the paper's Figure 8
+   "full spectrum" scale: red for decreased, green for unchanged, violet for increased. *@
+
+<div class="proteins-page">
+    <div class="proteins-options">
+        <label><input type="checkbox" @bind="_normalize" /> Normalize to the median peptide ratio
+            (@Median.ToString("0.000", CultureInfo.InvariantCulture))</label>
+        <span class="color-scale">
+            <span>-4.00</span>
+            <span class="color-bar"></span>
+            <span>4.00</span>
+        </span>
+    </div>
+    <div class="grid-box">
+        <table class="grid">
+            <thead>
+                <tr>
+                    <th>Protein</th>
+                    <th>Peptides</th>
+                    <th>Used</th>
+                    <th>Mean Ratio</th>
+                    <th>SD</th>
+                    <th>Change</th>
+                    <th>Outliers (Dixon's Q)</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var summary in Summaries)
+                {
+                    <tr>
+                        <td>@summary.Protein</td>
+                        <td class="number">@summary.PeptideCount</td>
+                        <td class="number">@summary.Ratios.Count</td>
+                        <td class="number">@summary.Mean.ToString("0.000", CultureInfo.InvariantCulture)</td>
+                        <td class="number">@(double.IsNaN(summary.StandardDeviation) ? "" : summary.StandardDeviation.ToString("0.000", CultureInfo.InvariantCulture))</td>
+                        <td class="change" style="background:@Color(summary.FactorChange)"
+                            title="@summary.FactorChange.ToString("0.00", CultureInfo.InvariantCulture)"></td>
+                        <td>@string.Join(", ", summary.Outliers.Select(o => o.ToString("0.000", CultureInfo.InvariantCulture)))</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    [Parameter] public List<ChromatogramPair> Pairs { get; set; }
+
+    private bool _normalize;
+
+    private double Median => ProteinSummary.MedianRatio(Pairs);
+
+    private List<ProteinSummary> Summaries => ProteinSummary.Summarize(Pairs, _normalize ? Median : 1);
+
+    /// <summary>
+    /// The factor change from -4 to 4 as a hue from red to violet
+    /// </summary>
+    private static string Color(double factorChange)
+    {
+        double fraction = (Math.Clamp(factorChange, -4, 4) + 4) / 8;
+        return $"hsl({(270 * fraction).ToString("0", CultureInfo.InvariantCulture)}, 85%, 50%)";
+    }
+}

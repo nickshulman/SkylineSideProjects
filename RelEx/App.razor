@@ -1,0 +1,383 @@
+@* RelEx's main window: the peptide list, the chromatogram and correlation frames of the paper's
+   Figures 3 and 5, the parameters, and a proteins tab. *@
+
+<div class="desktop" @onclick="CloseMenu">
+    <div class="window main-window">
+        <div class="title-bar">
+            <span class="title-icon">R</span>
+            <span class="title-text">RelEx - [@_fileName]</span>
+            <span class="title-buttons"><span>_</span><span>□</span><span>×</span></span>
+        </div>
+
+        <div class="menu-bar" @onclick:stopPropagation="true">
+            @foreach (var menu in new[] { "File", "View", "Help" })
+            {
+                <div class="menu @(_openMenu == menu ? "open" : "")" @onclick="() => ToggleMenu(menu)"
+                     @onmouseover="() => HoverMenu(menu)">
+                    <u>@menu[0]</u>@menu[1..]
+                    @if (_openMenu == menu)
+                    {
+                        <div class="dropdown" @onclick:stopPropagation="true">
+                            @if (menu == "File")
+                            {
+                                <label class="menu-item" for="chr-input" @onclick="CloseMenu">Open <u>C</u>hromatograms (.chr)...</label>
+                                <label class="menu-item" for="skyd-input" @onclick="CloseMenu">Open <u>S</u>kyline Results (.skyd)...</label>
+                                <div class="menu-separator"></div>
+                                <div class="menu-item" @onclick="LoadExample">Load <u>E</u>xample Data</div>
+                            }
+                            else if (menu == "View")
+                            {
+                                <div class="menu-item" @onclick='() => ShowTab("Peptides")'>@Check("Peptides") <u>P</u>eptides</div>
+                                <div class="menu-item" @onclick='() => ShowTab("Proteins")'>@Check("Proteins") P<u>r</u>oteins</div>
+                            }
+                            else
+                            {
+                                <div class="menu-item" @onclick="ShowAbout"><u>A</u>bout RelEx...</div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+        <InputFile id="chr-input" class="hidden-input" accept=".chr,.txt,.tsv" OnChange="OpenChr" />
+        <InputFile id="skyd-input" class="hidden-input" accept=".skyd" OnChange="OpenSkyd" />
+
+        <div class="tabs">
+            @foreach (var tab in new[] { "Peptides", "Proteins" })
+            {
+                <div class="tab @(_tab == tab ? "selected" : "")" @onclick="() => ShowTab(tab)">@tab</div>
+            }
+        </div>
+
+        <div class="tab-page">
+            @if (_tab == "Peptides")
+            {
+                <div class="peptides-page">
+                    <fieldset class="frame list-frame">
+                        <legend>Peptides</legend>
+                        <div class="list-header">
+                            <span class="list-peptide">Peptide</span>
+                            <span class="list-number">Ratio</span>
+                            <span class="list-number">r</span>
+                        </div>
+                        <div class="listbox" tabindex="0" @onkeydown="ListKeyDown">
+                            @for (int i = 0; i < _pairs.Count; i++)
+                            {
+                                int index = i;
+                                var pair = _pairs[i];
+                                <div class="list-row @(index == _selected ? "selected" : "") @(pair.Result?.Ratio == null ? "no-ratio" : "")"
+                                     @onclick="() => Select(index)">
+                                    <span class="list-peptide">@pair.Peptide</span>
+                                    <span class="list-number">@RatioText(pair.Result)</span>
+                                    <span class="list-number">@CorrelationText(pair.Result)</span>
+                                </div>
+                            }
+                        </div>
+                    </fieldset>
+
+                    <div class="right-side">
+                        <div class="plots">
+                            <ChromatogramPlot Result="Selected?.Result" OnPeakDragged="PeakDragged" />
+                            <CorrelationPlot Result="Selected?.Result" />
+                        </div>
+
+                        <div class="result-panel">
+                            @if (Selected != null)
+                            {
+                                var result = Selected.Result;
+                                <div class="result-text">
+                                    <div>Peptide: <span class="peptide">@Selected.Peptide</span></div>
+                                    @if (!string.IsNullOrEmpty(Selected.Protein))
+                                    {
+                                        <div>Gene: @Selected.Protein</div>
+                                    }
+                                    <div>Ratio = @(result?.Ratio?.ToString("0.000", CultureInfo.InvariantCulture) ?? "NA")</div>
+                                    <div>r = @(result?.Correlation?.CorrelationCoefficient.ToString("0.0000", CultureInfo.InvariantCulture) ?? "NA")</div>
+                                </div>
+                                <div class="result-details">
+                                    @if (!string.IsNullOrEmpty(Selected.FileName))
+                                    {
+                                        <div>File: @Selected.FileName</div>
+                                    }
+                                    @if (result != null && result.HasPeak)
+                                    {
+                                        <div>Scans @Selected.Scans[result.PeakStart] - @Selected.Scans[result.PeakEnd]@(Selected.ManualPeak.HasValue ? " (chosen by hand)" : "")</div>
+                                        <div>Intercept = @N(result.Correlation?.Intercept)</div>
+                                        <div>Shift = @result.Shift scans</div>
+                                        <div>S/N sample @result.SampleSignalToNoise.ToString("0.0", CultureInfo.InvariantCulture), reference @result.ReferenceSignalToNoise.ToString("0.0", CultureInfo.InvariantCulture)</div>
+                                    }
+                                    else
+                                    {
+                                        <div>No peak found</div>
+                                    }
+                                    @if (Selected.MsMsScan.HasValue)
+                                    {
+                                        <div>MS/MS scan @Selected.MsMsScan</div>
+                                    }
+                                    @if (Selected.ManualPeak.HasValue)
+                                    {
+                                        <button class="button" @onclick="ResetPeak">Find Peak</button>
+                                    }
+                                </div>
+                            }
+                        </div>
+
+                        <fieldset class="frame parameters">
+                            <legend>Parameters</legend>
+                            <label><input type="checkbox" @bind="_smooth" /> Savitzky-Golay smoothing (7 point)</label>
+                            <label>Peak threshold S/N <input type="number" step="0.5" min="0" @bind="_signalToNoise" /></label>
+                            <label>Shift up to <input type="number" min="0" max="10" @bind="_maxShift" /> scans</label>
+                            <label>Minimum r <input type="number" step="0.05" min="0" max="1" @bind="_minimumCorrelation" /></label>
+                            <button class="button" @onclick="Recalculate">Recalculate</button>
+                        </fieldset>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <ProteinsPage Pairs="_pairs" />
+            }
+        </div>
+
+        <div class="status-bar">
+            <span class="status-panel wide">@_status</span>
+            <span class="status-panel">@_pairs.Count peptides, @_pairs.Count(p => p.Result?.Ratio != null) ratios</span>
+            <span class="status-panel">SkylineAlgorithms @LibraryVersion</span>
+        </div>
+    </div>
+
+    @if (_about)
+    {
+        <div class="modal-backdrop">
+            <div class="window about-window">
+                <div class="title-bar">
+                    <span class="title-text">About RelEx</span>
+                    <span class="title-buttons"><span @onclick="() => _about = false">×</span></span>
+                </div>
+                <div class="about-body">
+                    <div class="about-icon">R</div>
+                    <div>
+                        <p><b>RelEx</b> (Relative Expression)</p>
+                        <p>A look-alike of the program described in MacCoss MJ, Wu CC, Liu H, Sadygov R, Yates JR III,
+                            "A Correlation Algorithm for the Automated Quantitative Analysis of Shotgun Proteomics Data",
+                            <i>Anal. Chem.</i> 2003, 75, 6912-6921.</p>
+                        <p>The ratios come from <b>ProteoWizard.SkylineAlgorithms</b> @LibraryVersion, the
+                            library of Skyline's algorithms, running in your browser with Blazor WebAssembly:
+                            IonCurrentRatioCalculator smooths and finds the peak, and ChromatogramCorrelation fits
+                            the sample against the reference. Skyline results (.skyd) are read with its SkydFile.</p>
+                        <p>The example chromatograms are simulated. Its five peptides from the paper's figures are real
+                            sequences; the others are random.</p>
+                        <p>A .chr file here is tab-delimited: a line "P, peptide, protein, MS/MS scan" starts each
+                            pair, followed by lines of "scan, sample intensity, reference intensity".</p>
+                        <button class="button" @onclick="() => _about = false">OK</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<ChromatogramPair> _pairs = new();
+    private int _selected;
+    private string _fileName = string.Empty;
+    private string _status = "Ready";
+    private string _tab = "Peptides";
+    private string _openMenu;
+    private bool _about;
+
+    private bool _smooth = true;
+    private double _signalToNoise = 3;
+    private int _maxShift;
+    private double _minimumCorrelation = 0.5;
+
+    private ChromatogramPair Selected => _selected >= 0 && _selected < _pairs.Count ? _pairs[_selected] : null;
+
+    private static string LibraryVersion =>
+        typeof(IonCurrentRatioCalculator).Assembly.GetName().Version?.ToString() ?? string.Empty;
+
+    [Inject] private NavigationManager Navigation { get; set; }
+    [Inject] private HttpClient Http { get; set; }
+
+    /// <summary>
+    /// Opens the example, or with ?skyd=url a Skyline results file from the web (the server must
+    /// allow it, by being this one or by CORS). ?peptide=TVMIAAHGNSLR selects a peptide and
+    /// ?tab=Proteins shows the proteins.
+    /// </summary>
+    protected override async Task OnInitializedAsync()
+    {
+        var query = System.Web.HttpUtility.ParseQueryString(new Uri(Navigation.Uri).Query);
+        SetPairs(SimulatedData.Create(), SimulatedData.FILE_NAME);
+        string skydUrl = query["skyd"];
+        if (!string.IsNullOrEmpty(skydUrl))
+        {
+            string name = Path.GetFileName(new Uri(new Uri(Navigation.BaseUri), skydUrl).AbsolutePath);
+            try
+            {
+                var bytes = await Http.GetByteArrayAsync(skydUrl);
+                var pairs = SkydPairs.Read(new MemoryStream(bytes));
+                if (pairs.Count > 0)
+                {
+                    SetPairs(pairs, name);
+                }
+                else
+                {
+                    _status = $"{name} has no chromatogram pairs";
+                }
+            }
+            catch (Exception exception)
+            {
+                _status = $"Could not read {name}: {exception.Message}";
+            }
+        }
+        int index = _pairs.FindIndex(pair => pair.Peptide == query["peptide"]);
+        if (index >= 0)
+        {
+            _selected = index;
+        }
+        if (query["tab"] == "Proteins")
+        {
+            _tab = "Proteins";
+        }
+    }
+
+    private void SetPairs(List<ChromatogramPair> pairs, string fileName)
+    {
+        _pairs = pairs;
+        _fileName = fileName;
+        _selected = 0;
+        Recalculate();
+    }
+
+    private void Recalculate()
+    {
+        var calculator = new IonCurrentRatioCalculator
+        {
+            Smooth = _smooth,
+            MinimumSignalToNoise = _signalToNoise,
+            MaxShift = Math.Clamp(_maxShift, 0, 50),
+            MinimumCorrelation = _minimumCorrelation,
+        };
+        foreach (var pair in _pairs)
+        {
+            pair.Calculate(calculator);
+        }
+        _status = $"Calculated {_pairs.Count} ratios";
+    }
+
+    private async Task OpenChr(InputFileChangeEventArgs e)
+    {
+        await Open(e, async file =>
+        {
+            using var reader = new StreamReader(file.OpenReadStream(256L << 20));
+            var text = await reader.ReadToEndAsync();
+            return ChrFile.Read(new StringReader(text), file.Name);
+        });
+    }
+
+    private async Task OpenSkyd(InputFileChangeEventArgs e)
+    {
+        await Open(e, async file =>
+        {
+            var memory = new MemoryStream();
+            await file.OpenReadStream(1L << 30).CopyToAsync(memory);
+            memory.Position = 0;
+            return SkydPairs.Read(memory);
+        });
+    }
+
+    private async Task Open(InputFileChangeEventArgs e, Func<IBrowserFile, Task<List<ChromatogramPair>>> read)
+    {
+        var file = e.File;
+        _status = $"Reading {file.Name}...";
+        StateHasChanged();
+        await Task.Delay(1);
+        try
+        {
+            var pairs = await read(file);
+            if (pairs.Count == 0)
+            {
+                _status = $"{file.Name} has no chromatogram pairs";
+                return;
+            }
+            SetPairs(pairs, file.Name);
+        }
+        catch (Exception exception)
+        {
+            _status = $"Could not read {file.Name}: {exception.Message}";
+        }
+    }
+
+    private void LoadExample()
+    {
+        CloseMenu();
+        SetPairs(SimulatedData.Create(), SimulatedData.FILE_NAME);
+    }
+
+    private void Select(int index)
+    {
+        _selected = index;
+    }
+
+    private void ListKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "ArrowDown" && _selected < _pairs.Count - 1)
+        {
+            _selected++;
+        }
+        else if (e.Key == "ArrowUp" && _selected > 0)
+        {
+            _selected--;
+        }
+    }
+
+    private void PeakDragged((int Start, int End) peak)
+    {
+        if (Selected == null)
+        {
+            return;
+        }
+        Selected.ManualPeak = peak;
+        Recalculate();
+    }
+
+    private void ResetPeak()
+    {
+        Selected.ManualPeak = null;
+        Recalculate();
+    }
+
+    private void ToggleMenu(string menu) => _openMenu = _openMenu == menu ? null : menu;
+
+    private void HoverMenu(string menu)
+    {
+        if (_openMenu != null)
+        {
+            _openMenu = menu;
+        }
+    }
+
+    private void CloseMenu() => _openMenu = null;
+
+    private void ShowTab(string tab)
+    {
+        _tab = tab;
+        CloseMenu();
+    }
+
+    private void ShowAbout()
+    {
+        _about = true;
+        CloseMenu();
+    }
+
+    private string Check(string tab) => _tab == tab ? "✓" : " ";
+
+    private static string RatioText(IonCurrentRatio result) =>
+        result?.Ratio?.ToString("0.000", CultureInfo.InvariantCulture) ?? "NA";
+
+    private static string CorrelationText(IonCurrentRatio result) =>
+        result?.Correlation?.CorrelationCoefficient.ToString("0.000", CultureInfo.InvariantCulture) ?? "";
+
+    private static string N(double? value) => value?.ToString("0", CultureInfo.InvariantCulture) ?? "NA";
+}
