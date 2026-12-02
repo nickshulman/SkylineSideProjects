@@ -20,8 +20,8 @@
                         <div class="dropdown" @onclick:stopPropagation="true">
                             @if (menu == "File")
                             {
-                                <label class="menu-item" for="chr-input" @onclick="CloseMenu">Open <u>C</u>hromatograms (.chr)...</label>
-                                <label class="menu-item" for="skyd-input" @onclick="CloseMenu">Open <u>S</u>kyline Results (.skyd)...</label>
+                                <label class="menu-item" for="chr-input" @onclick="CloseMenuAfterClick">Open <u>C</u>hromatograms (.chr)...</label>
+                                <label class="menu-item" for="skyline-input" @onclick="CloseMenuAfterClick">Open <u>S</u>kyline Document (.sky and .skyd, or .sky.zip)...</label>
                                 <div class="menu-separator"></div>
                                 <div class="menu-item" @onclick="LoadExample">Load <u>E</u>xample Data</div>
                             }
@@ -40,7 +40,7 @@
             }
         </div>
         <InputFile id="chr-input" class="hidden-input" accept=".chr,.txt,.tsv" OnChange="OpenChr" />
-        <InputFile id="skyd-input" class="hidden-input" accept=".skyd" OnChange="OpenSkyd" />
+        <InputFile id="skyline-input" class="hidden-input" accept=".sky,.skyd,.zip" multiple OnChange="OpenSkyline" />
 
         <div class="tabs">
             @foreach (var tab in new[] { "Peptides", "Proteins" })
@@ -165,6 +165,9 @@
                             library of Skyline's algorithms, running in your browser with Blazor WebAssembly:
                             IonCurrentRatioCalculator smooths and finds the peak, and ChromatogramCorrelation fits
                             the sample against the reference. Skyline results (.skyd) are read with its SkydFile.</p>
+                        <p>From a Skyline document, choose the .sky and .skyd files together, or the .sky.zip
+                            from File &gt; Share. Each peptide's light precursor is the sample and its isotope-labeled
+                            precursor the reference, in every replicate. Peptides without both are left out.</p>
                         <p>The example chromatograms are simulated. Its five peptides from the paper's figures are real
                             sequences; the others are random.</p>
                         <p>A .chr file here is tab-delimited: a line "P, peptide, protein, MS/MS scan" starts each
@@ -200,35 +203,27 @@
     [Inject] private HttpClient Http { get; set; }
 
     /// <summary>
-    /// Opens the example, or with ?skyd=url a Skyline results file from the web (the server must
-    /// allow it, by being this one or by CORS). ?peptide=TVMIAAHGNSLR selects a peptide and
-    /// ?tab=Proteins shows the proteins.
+    /// Opens the example, or with ?open=url a Skyline document from the web: a .sky.zip, a .sky
+    /// (with the .skyd beside it) or a .skyd. The server must allow it, by being this one or by
+    /// CORS. ?peptide=TVMIAAHGNSLR selects a peptide and ?tab=Proteins shows the proteins.
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
         var query = System.Web.HttpUtility.ParseQueryString(new Uri(Navigation.Uri).Query);
         SetPairs(SimulatedData.Create(), SimulatedData.FILE_NAME);
-        string skydUrl = query["skyd"];
-        if (!string.IsNullOrEmpty(skydUrl))
+        string url = query["open"];
+        if (!string.IsNullOrEmpty(url))
         {
-            string name = Path.GetFileName(new Uri(new Uri(Navigation.BaseUri), skydUrl).AbsolutePath);
-            try
+            string name = Path.GetFileName(new Uri(new Uri(Navigation.BaseUri), url).AbsolutePath);
+            await Open(name, async () =>
             {
-                var bytes = await Http.GetByteArrayAsync(skydUrl);
-                var pairs = SkydPairs.Read(new MemoryStream(bytes));
-                if (pairs.Count > 0)
+                var files = new List<(string, byte[])> { (name, await Http.GetByteArrayAsync(url)) };
+                if (name.EndsWith(".sky", StringComparison.OrdinalIgnoreCase))
                 {
-                    SetPairs(pairs, name);
+                    files.Add((name + "d", await Http.GetByteArrayAsync(url + "d")));
                 }
-                else
-                {
-                    _status = $"{name} has no chromatogram pairs";
-                }
-            }
-            catch (Exception exception)
-            {
-                _status = $"Could not read {name}: {exception.Message}";
-            }
+                return SkylineFiles.Read(files);
+            });
         }
         int index = _pairs.FindIndex(pair => pair.Peptide == query["peptide"]);
         if (index >= 0)
@@ -267,7 +262,8 @@
 
     private async Task OpenChr(InputFileChangeEventArgs e)
     {
-        await Open(e, async file =>
+        var file = e.File;
+        await Open(file.Name, async () =>
         {
             using var reader = new StreamReader(file.OpenReadStream(256L << 20));
             var text = await reader.ReadToEndAsync();
@@ -275,36 +271,42 @@
         });
     }
 
-    private async Task OpenSkyd(InputFileChangeEventArgs e)
+    private async Task OpenSkyline(InputFileChangeEventArgs e)
     {
-        await Open(e, async file =>
+        var chosen = e.GetMultipleFiles(10);
+        // The title is the document, else the first file
+        var title = chosen.FirstOrDefault(file => !file.Name.EndsWith(".skyd", StringComparison.OrdinalIgnoreCase)) ?? chosen[0];
+        await Open(title.Name, async () =>
         {
-            var memory = new MemoryStream();
-            await file.OpenReadStream(1L << 30).CopyToAsync(memory);
-            memory.Position = 0;
-            return SkydPairs.Read(memory);
+            var files = new List<(string, byte[])>();
+            foreach (var file in chosen)
+            {
+                var memory = new MemoryStream();
+                await file.OpenReadStream(1L << 30).CopyToAsync(memory);
+                files.Add((file.Name, memory.ToArray()));
+            }
+            return SkylineFiles.Read(files);
         });
     }
 
-    private async Task Open(InputFileChangeEventArgs e, Func<IBrowserFile, Task<List<ChromatogramPair>>> read)
+    private async Task Open(string name, Func<Task<List<ChromatogramPair>>> read)
     {
-        var file = e.File;
-        _status = $"Reading {file.Name}...";
+        _status = $"Reading {name}...";
         StateHasChanged();
         await Task.Delay(1);
         try
         {
-            var pairs = await read(file);
+            var pairs = await read();
             if (pairs.Count == 0)
             {
-                _status = $"{file.Name} has no chromatogram pairs";
+                _status = $"{name} has no chromatogram pairs";
                 return;
             }
-            SetPairs(pairs, file.Name);
+            SetPairs(pairs, name);
         }
         catch (Exception exception)
         {
-            _status = $"Could not read {file.Name}: {exception.Message}";
+            _status = $"Could not read {name}: {exception.Message}";
         }
     }
 
@@ -358,6 +360,17 @@
     }
 
     private void CloseMenu() => _openMenu = null;
+
+    /// <summary>
+    /// Closes the menu once the click on a label is over. The browser opens the label's file
+    /// chooser after the click's handlers have run, and finds no input for a label that closing
+    /// the menu has already removed from the page.
+    /// </summary>
+    private async Task CloseMenuAfterClick()
+    {
+        await Task.Delay(1);
+        CloseMenu();
+    }
 
     private void ShowTab(string tab)
     {

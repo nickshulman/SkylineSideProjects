@@ -9,8 +9,9 @@ namespace RelEx.Model
     /// precursors: for each peptide in each data file, the light precursor (the sample) and the
     /// heavy one (the reference).
     /// <para>
-    /// A .skyd file does not say which precursor carries which label, and files from older Skyline
-    /// versions do not even say which peptide a precursor belongs to. So precursors (of the same
+    /// The document (.sky) says which precursors to pair. A .skyd file on its own does not say
+    /// which precursor carries which label, and files from older Skyline versions do not even say
+    /// which peptide a precursor belongs to. So without the document, precursors (of the same
     /// peptide, when known) are paired in order of m/z when the heavier is between
     /// <see cref="MIN_LABEL_SHIFT"/> and <see cref="MAX_LABEL_SHIFT"/> above the lighter: the
     /// shift of a SILAC or 15N label at a common charge state. A precursor without a peptide is
@@ -23,6 +24,68 @@ namespace RelEx.Model
         public const double MIN_LABEL_SHIFT = 0.9;
         public const double MAX_LABEL_SHIFT = 20;
 
+        /// <summary>How far a chromatogram group's precursor m/z may be from the document's</summary>
+        public const double MZ_TOLERANCE = 0.01;
+
+        /// <summary>
+        /// The pairs of a document's precursors (<see cref="SkylineDocument.ReadLabelPairs"/>) in
+        /// each data file of its .skyd. A precursor's chromatograms are the group with the nearest
+        /// m/z, preferring groups of the same peptide when the file records peptides.
+        /// </summary>
+        public static List<ChromatogramPair> Read(Stream stream, IReadOnlyList<LabelPair> labelPairs)
+        {
+            var skyd = SkydFile.Read(stream);
+            var groupIds = skyd.GetGroupIds();
+            var groupsByFile = skyd.GroupHeaders
+                .Select(header => (Header: header, Id: header.TextIdIndex >= 0 ? groupIds[header.TextIdIndex] : null))
+                .Where(group => group.Id?.QcTraceName == null && group.Header.NumTransitions > 0)
+                .ToLookup(group => (int) group.Header.FileIndex);
+            var pairs = new List<ChromatogramPair>();
+            for (int fileIndex = 0; fileIndex < skyd.Files.Count; fileIndex++)
+            {
+                var groups = groupsByFile[fileIndex].ToList();
+                foreach (var labelPair in labelPairs)
+                {
+                    var light = FindGroup(groups, labelPair.LightMz, labelPair.Peptide);
+                    var heavy = FindGroup(groups, labelPair.HeavyMz, labelPair.Peptide);
+                    if (light == null || heavy == null)
+                    {
+                        continue;
+                    }
+                    var pair = MakePair(skyd, stream, light.Value, heavy.Value);
+                    if (pair != null)
+                    {
+                        pair.Peptide = labelPair.DisplayName;
+                        pair.Protein = labelPair.Protein ?? string.Empty;
+                        pair.FileName = FileName(skyd.Files[fileIndex].FilePath);
+                        pairs.Add(pair);
+                    }
+                }
+            }
+            return pairs;
+        }
+
+        private static ChromGroupHeader? FindGroup(List<(ChromGroupHeader Header, SkydGroupId Id)> groups, double mz, string peptide)
+        {
+            var candidates = groups.Where(group => Math.Abs(group.Header.Precursor - mz) <= MZ_TOLERANCE).ToList();
+            // The file's modified sequences may be written with other precision than the
+            // document's, so a peptide that matches none of them does not rule them out
+            var samePeptide = candidates.Where(group => group.Id?.Target?.ModifiedPeptideSequence == peptide).ToList();
+            if (samePeptide.Count > 0)
+            {
+                candidates = samePeptide;
+            }
+            if (candidates.Count == 0)
+            {
+                return null;
+            }
+            return candidates.MinBy(group => Math.Abs(group.Header.Precursor - mz)).Header;
+        }
+
+        /// <summary>
+        /// The pairs of a .skyd file on its own, guessing the labels from m/z (see the class
+        /// description).
+        /// </summary>
         public static List<ChromatogramPair> Read(Stream stream)
         {
             var skyd = SkydFile.Read(stream);

@@ -22,11 +22,15 @@ results (.skyd) is its `SkydFile`. This project is only the user interface.
   optionally normalized to the median peptide ratio, colored on the paper's Figure 8 scale.
 * **File > Open Chromatograms**: a tab-delimited file. A line `P <tab> peptide <tab> protein
   <tab> MS/MS scan` starts each pair; each line after it is `scan <tab> sample <tab> reference`.
-* **File > Open Skyline Results**: a .skyd file from a document with light and heavy
-  precursors. A .skyd file does not record labels, and older ones not even peptides, so
-  precursors (of the same peptide, when known) are paired in order of m/z when they are 0.9
-  to 20 apart, the lighter as the sample and the heavier as the reference. `?skyd=<url>` opens
-  one from the web, if its server allows it.
+* **File > Open Skyline Document**: a document with light and isotope-labeled precursors, as
+  its .sky and .skyd files chosen together or the .sky.zip from Skyline's File > Share. Each
+  peptide's light precursor is the sample and each labeled precursor of the same charge a
+  reference, in every replicate; the chromatograms are the .skyd group nearest each
+  precursor's m/z. The proteins come from the document.
+  A .skyd chosen alone works too, but it does not record labels, and older ones not even
+  peptides, so then precursors are paired in order of m/z when they are 0.9 to 20 apart.
+  `?open=<url>` opens a .sky.zip, .sky (with its .skyd beside it) or .skyd from the web, if
+  its server allows it.
 * The example data is simulated.
 
 ## Building
