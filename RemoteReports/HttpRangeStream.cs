@@ -1,13 +1,14 @@
 using System.Buffers;
 using System.Net;
 using System.Net.Http.Headers;
+using pwiz.SkylineAlgorithms.Formats.Zip;
 
 namespace RemoteReports;
 
 /// <summary>
 /// A read-only, seekable <see cref="Stream"/> over a remote file, backed by HTTP Range requests.
-/// Lets <see cref="System.IO.Compression.ZipArchive"/> read just the central directory and the
-/// entries that are opened, instead of downloading the whole archive.
+/// Lets <see cref="ZipDirectoryReader"/> read just the central directory, and the entries that are
+/// opened be read, instead of downloading the whole archive.
 ///
 /// Besides the tail of the file (see <see cref="_tail"/>), a random-access read fetches a small cached
 /// window of <see cref="WindowSize"/> bytes. A read that continues where the previous one ended is
@@ -18,6 +19,8 @@ namespace RemoteReports;
 public sealed class HttpRangeStream : Stream
 {
     public const int WindowSize = 64 * 1024;
+    /// <summary>The end of the file fetched on open: what <see cref="ZipDirectoryReader"/> reads first.</summary>
+    public const int TailSize = ZipDirectoryReader.TAIL_LENGTH;
     /// <summary>How many times in a row a sequential read tries to (re)open its response.</summary>
     private const int MaxAttempts = 5;
     /// <summary>How long a read of the open response may wait for data before reconnecting.</summary>
@@ -27,8 +30,8 @@ public sealed class HttpRangeStream : Stream
     private readonly Uri _uri;
     private readonly long _length;
 
-    // The last 64KB of the file, fetched on open and kept for the life of the stream: it holds a zip's
-    // central directory, which ZipArchive returns to, and often small entries such as the .sky itself.
+    // The end of the file, fetched on open and kept for the life of the stream: it holds a zip's
+    // central directory, and often small entries such as the .sky itself.
     private readonly long _tailStart;
     private readonly byte[] _tail;
 
@@ -63,7 +66,7 @@ public sealed class HttpRangeStream : Stream
     public static async Task<HttpRangeStream> OpenAsync(HttpClient client, Uri uri, CancellationToken ct = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.Range = new RangeHeaderValue { Ranges = { new RangeItemHeaderValue(null, WindowSize) } };
+        request.Headers.Range = new RangeHeaderValue { Ranges = { new RangeItemHeaderValue(null, TailSize) } };
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         EnsureRangeResponse(response, uri);
 

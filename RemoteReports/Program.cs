@@ -1,9 +1,8 @@
 using System.CommandLine;
 using System.Diagnostics;
-using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
+using pwiz.SkylineAlgorithms.Formats.Zip;
 using RemoteReports;
 
 const string sourceDescription =
@@ -76,7 +75,7 @@ reportCommand.SetAction(async (parseResult, ct) =>
     var writer = await ParquetReportWriter.CreateAsync(outputStream, report.Columns, rowsPerGroup);
     await using (writer)
     {
-        await foreach (var rows in SkyDocumentReader.ReadPeptideRowsAsync(skyStream, threads, ct))
+        await foreach (var rows in ReportRowReader.ReadPeptideRowsAsync(skyStream, threads, ct))
         {
             foreach (var row in rows)
                 await writer.AddAsync(row);
@@ -95,7 +94,7 @@ listCommand.SetAction(async (parseResult, ct) =>
     var zip = source.Zip ?? throw new InvalidDataException("The source is not a zip file");
     Console.WriteLine($"{zip.Entries.Count} entries:");
     foreach (var e in zip.Entries)
-        Console.WriteLine($"  {e.Length,15:N0}  {e.CompressedLength,15:N0}  {e.FullName}");
+        Console.WriteLine($"  {e.UncompressedSize,15:N0}  {e.CompressedSize,15:N0}  {e.Name}");
     source.PrintStats();
     return 0;
 });
@@ -108,13 +107,13 @@ extractCommand.SetAction(async (parseResult, ct) =>
     await using var source = await OpenSourceAsync(parseResult, ct);
     var zip = source.Zip ?? throw new InvalidDataException("The source is not a zip file");
     var entry = RemoteSource.FindSkyEntry(zip, parseResult.GetValue(entryOption));
-    var output = parseResult.GetValue(extractOutputOption) ?? new FileInfo(Path.GetFileName(entry.FullName));
-    await using (var entryStream = await entry.OpenAsync(ct))
+    var output = parseResult.GetValue(extractOutputOption) ?? new FileInfo(Path.GetFileName(entry.Name));
+    await using (var entryStream = source.OpenEntry(entry))
     await using (var target = output.Create())
     {
         await entryStream.CopyToAsync(target, ct);
     }
-    Console.WriteLine($"Wrote {entry.Length:N0} bytes of '{entry.FullName}' to {output.FullName}");
+    Console.WriteLine($"Wrote {entry.UncompressedSize:N0} bytes of '{entry.Name}' to {output.FullName}");
     source.PrintStats();
     return 0;
 });
@@ -144,7 +143,7 @@ try
     // Our own handler below prints known errors as one line instead of a stack trace.
     return await root.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
 }
-catch (Exception e) when (e is ReportDefinitionException or InvalidDataException or FileNotFoundException
+catch (Exception e) when (e is ReportDefinitionException or InvalidDataException or NotSupportedException or FileNotFoundException
                               or HttpRequestException or IOException or System.Xml.XmlException)
 {
     Console.Error.WriteLine("Error: " + e.Message);
@@ -208,21 +207,20 @@ sealed class RemoteSource : IAsyncDisposable
     private readonly Stream _stream;
     private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
 
-    public ZipArchive? Zip { get; }
+    /// <summary>The zip's directory, or null when the source is a .sky on its own.</summary>
+    public ZipDirectoryReader? Zip { get; }
 
     public RemoteSource(Stream stream)
     {
         _stream = stream;
-        // Recognize a zip by its content rather than its name: the end-of-central-directory record
-        // "PK\x05\x06" near the end. Looking at the end rather than the start keeps a remote zip to
-        // the tail that HttpRangeStream has already fetched.
-        int tailLength = (int)Math.Min(stream.Length, 64 * 1024);
-        var tail = new byte[tailLength];
-        stream.Seek(-tailLength, SeekOrigin.End);
-        stream.ReadExactly(tail);
+        // A zip is recognized by its content rather than its name. The directory reader starts at the
+        // end of the file, which HttpRangeStream has already fetched.
+        var directory = new ZipDirectoryReader(stream.Length);
+        while (directory.NextRange is { } range)
+            directory.Supply(range.Offset, ReadRange(range));
+        if (directory.IsZip)
+            Zip = directory;
         stream.Position = 0;
-        if (tail.AsSpan().LastIndexOf("PK\x05\x06"u8) >= 0)
-            Zip = new ZipArchive(stream, ZipArchiveMode.Read);
     }
 
     public Stream OpenSky(string? entryName)
@@ -233,15 +231,31 @@ sealed class RemoteSource : IAsyncDisposable
                 throw new InvalidDataException("--entry was given, but the source is not a zip file");
             return new NonClosingStream(_stream);
         }
-        return FindSkyEntry(Zip, entryName).Open();
+        return OpenEntry(FindSkyEntry(Zip, entryName));
     }
 
-    public static ZipArchiveEntry FindSkyEntry(ZipArchive zip, string? name)
+    /// <summary>The entry's contents, read from the source as they are read.</summary>
+    public Stream OpenEntry(ZipEntry entry)
+    {
+        var dataRange = entry.GetDataRange(ReadRange(entry.GetLocalHeaderRange(0)));
+        return entry.OpenDecompressed(new RangeStream(_stream, dataRange));
+    }
+
+    public static ZipEntry FindSkyEntry(ZipDirectoryReader zip, string? name)
     {
         var entry = name != null
-            ? zip.GetEntry(name)
-            : zip.Entries.FirstOrDefault(e => e.FullName.EndsWith(".sky", StringComparison.OrdinalIgnoreCase));
+            ? zip.FindEntry(name)
+            : zip.Entries.FirstOrDefault(e => e.Name.EndsWith(".sky", StringComparison.OrdinalIgnoreCase));
         return entry ?? throw new FileNotFoundException(name != null ? $"No entry named '{name}' in the zip" : "No .sky entry in the zip");
+    }
+
+    /// <summary>The bytes of a range, which may stop short at the end of the file.</summary>
+    private byte[] ReadRange(ByteRange range)
+    {
+        var bytes = new byte[Math.Min(range.Length, _stream.Length - range.Offset)];
+        _stream.Position = range.Offset;
+        _stream.ReadExactly(bytes);
+        return bytes;
     }
 
     public void PrintStats()
@@ -256,8 +270,51 @@ sealed class RemoteSource : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        Zip?.Dispose();
         await _stream.DisposeAsync();
+    }
+
+    /// <summary>
+    /// One range of a seekable stream, read from start to end. Each read seeks the source to where the
+    /// last one ended, which HttpRangeStream reads from the response it already has open.
+    /// </summary>
+    private sealed class RangeStream(Stream source, ByteRange range) : Stream
+    {
+        private long _position;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => range.Length;
+        public override long Position { get => _position; set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            int count = (int)Math.Min(buffer.Length, range.Length - _position);
+            if (count <= 0)
+                return 0;
+            source.Position = range.Offset + _position;
+            int n = source.Read(buffer[..count]);
+            _position += n;
+            return n;
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            int count = (int)Math.Min(buffer.Length, range.Length - _position);
+            if (count <= 0)
+                return 0;
+            source.Position = range.Offset + _position;
+            int n = await source.ReadAsync(buffer[..count], ct);
+            _position += n;
+            return n;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     /// <summary>Lets the .sky stream be disposed by its reader while the source still owns it.</summary>

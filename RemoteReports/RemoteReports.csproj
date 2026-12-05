@@ -31,12 +31,10 @@
     <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
   </ItemGroup>
 
-  <!-- Unmodified copy of pwiz_tools/Skyline/ProtocolBuffers/SkylineDocument.proto, used to decode
-       the base64 <transition_data> elements that large documents write instead of <transition>. -->
+  <!-- Reads the .sky, and finds the .sky in a zip, the way Skyline does. Until a version with
+       Formats.Sky and Formats.Zip is on nuget.org, it comes from a ProteoWizard checkout (NuGet.config). -->
   <ItemGroup>
-    <PackageReference Include="Google.Protobuf" Version="3.32.1" />
-    <PackageReference Include="Grpc.Tools" Version="2.76.0" PrivateAssets="All" />
-    <Protobuf Include="Protos\SkylineDocument.proto" GrpcServices="None" />
+    <PackageReference Include="ProteoWizard.SkylineAlgorithms" Version="26.1.2.*" />
   </ItemGroup>
 
 </Project>

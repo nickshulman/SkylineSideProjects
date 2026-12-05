@@ -33,6 +33,11 @@ Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). F
 dotnet build RemoteReports.csproj -c Release
 ```
 
+Until a ProteoWizard.SkylineAlgorithms with `Formats.Sky` is on nuget.org, `NuGet.config` takes it
+from `../../sky_skylinealgorithms/pwiz_tools/Skyline/bin/nuget`, which a Skyline build in that
+ProteoWizard checkout fills. The package cache is `.nuget/packages` in this folder: delete it after
+rebuilding the package, because a rebuild can keep the version number.
+
 To make builds to give to other people:
 
 ```
@@ -191,14 +196,16 @@ and writing Parquet each run on their own threads. Writing Parquet takes the mos
 
 | File | |
 |---|---|
-| `Program.cs` | The commands and their options; opening a local or remote source. |
-| `HttpRangeStream.cs` | A seekable stream over a file on a web server, using HTTP Range requests, so `ZipArchive` can read a remote zip. |
+| `Program.cs` | The commands and their options; opening a local or remote source, and finding the `.sky` in a zip. |
+| `HttpRangeStream.cs` | A seekable stream over a file on a web server, using HTTP Range requests, so a remote zip can be read in parts. |
 | `ReadAheadStream.cs` | Downloads and unzips on its own thread, ahead of the XML reader. |
-| `SkyDocumentReader.cs` | Reads the `.sky` XML, hands each `<peptide>` to worker threads, and returns their rows in document order (like Skyline's `DocumentReader`). |
-| `PeptideReader.cs` | Turns one `<peptide>` into report rows. |
-| `SkyDocumentSettings.cs` | The modifications and replicates from `<settings_summary>`. |
+| `ReportRowReader.cs` | Hands each peptide of the `.sky` to worker threads, which turn it into report rows, and returns the rows in document order (like Skyline's `DocumentReader`). |
 | `ReportDefinition.cs`, `ReportColumns.cs` | `.skyr` parsing and the supported columns. |
 | `ParquetReportWriter.cs` | Writes the rows, one row group at a time. |
 | `RemoteCredentials.cs`, `SkypFile.cs` | Panorama sign-in, and `.skyp` files. |
 | `Lib/Parquet.dll` | A copy of the patched Parquet.Net 6.1 fork that Skyline uses (`pwiz_tools/Shared/Lib/Parquet/Parquet.dll`), with its `.xml`. `RemoteReports.csproj` references it and the packages it depends on in place of the `Parquet.Net` package, so that publish and single-file builds include it. |
-| `Protos/SkylineDocument.proto` | Copied from Skyline, to read the compressed `<transition_data>` that large documents use. |
+
+Reading the `.sky` (including the compressed `<transition_data>` that large documents use) and finding
+the parts of a zip to read are done by
+[ProteoWizard.SkylineAlgorithms](https://www.nuget.org/packages/ProteoWizard.SkylineAlgorithms)
+(`Formats.Sky` and `Formats.Zip`), which leaves the reading itself to this tool.
