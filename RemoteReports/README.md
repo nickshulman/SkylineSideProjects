@@ -34,9 +34,7 @@ dotnet build RemoteReports.csproj -c Release
 ```
 
 Until a ProteoWizard.SkylineAlgorithms with `Formats.Sky` is on nuget.org, `NuGet.config` takes it
-from `../../sky_skylinealgorithms/pwiz_tools/Skyline/bin/nuget`, which a Skyline build in that
-ProteoWizard checkout fills. The package cache is `.nuget/packages` in this folder: delete it after
-rebuilding the package, because a rebuild can keep the version number.
+from the NuGet feed in [`nuget/`](../nuget) in this repository.
 
 To make builds to give to other people:
 
