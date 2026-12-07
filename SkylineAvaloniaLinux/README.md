@@ -8,8 +8,8 @@ Preview builds of the Avalonia port of Skyline, from the ProteoWizard branch
 | `SkylineAvalonia-net10-portable.tar.gz` | Avalonia Skyline, framework-dependent: runs on Linux, macOS and Windows with the .NET 10 runtime installed |
 | `SkylineAiConnector.zip` | The AI Connector external tool, installed into Skyline from Tools > Install Tool from File |
 
-Vendor SDK binaries are stripped from the tarball (they may not be redistributed here), so it opens
-.sky documents but cannot import vendor raw files.
+Of the vendor SDKs, the tarball carries only Thermo's RawFileReader (ThermoFisher.CommonCore), so it
+imports Thermo .raw files; the other vendors' readers are stripped.
 
 ## Run
 
