@@ -1,0 +1,2 @@
+# Maven checks these files against their .md5/.sha1/.sha256, so keep them byte for byte
+maven/org/** -text

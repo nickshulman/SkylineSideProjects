@@ -1,7 +1,9 @@
 # NuGet feed
 
 ProteoWizard packages that are not on nuget.org yet, for the projects here and in other repositories
-(SkylightSharp). It holds ProteoWizard.SkylineAlgorithms, built from a ProteoWizard checkout.
+(SkylightSharp). It holds ProteoWizard.SkylineAlgorithms, built from a ProteoWizard checkout, and
+ProteoWizard.Prism (the Skyline-PRISM library), built from a skyline-prism checkout with
+`dotnet/build/Pack-PrismPackage.ps1`.
 
 To use it, add this source to `NuGet.config`, mapped to `ProteoWizard.*`:
 

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.proteowizard</groupId>
+  <artifactId>SkylinePrism</artifactId>
+  <version>26.34.1-dev.202612072218</version>
+  <packaging>jar</packaging>
+  <name>SkylinePrism</name>
+  <description>Reads Skyline-PRISM output folders and their quant reports with PRISM's own code, called through JNA. Includes the Windows and Linux x64 native libraries.</description>
+  <url>https://github.com/maccoss/skyline-prism/tree/main/dotnet/src/SkylinePrism.Native</url>
+  <licenses>
+    <license>
+      <name>MIT License</name>
+      <url>https://opensource.org/license/mit</url>
+    </license>
+  </licenses>
+  <scm>
+    <url>https://github.com/maccoss/skyline-prism</url>
+  </scm>
+  <dependencies>
+    <dependency>
+      <groupId>net.java.dev.jna</groupId>
+      <artifactId>jna</artifactId>
+      <version>5.18.1</version>
+    </dependency>
+  </dependencies>
+</project>
